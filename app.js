@@ -681,8 +681,23 @@
       return;
     }
     closeForm();
+
+    // 지금 필터/검색에 걸리지 않는 물건이면 필터를 풀어서 담은 물건이 보이게 한다
+    const hiddenByCat = state.cat !== 'all' && state.cat !== item.category;
+    const hiddenByKind = state.kind !== 'all' && state.kind !== item.kind;
+    if (hiddenByCat || hiddenByKind || state.q.trim()) {
+      state.cat = 'all';
+      state.kind = 'all';
+      state.q = '';
+      els.searchInput.value = '';
+    }
+
     render();
     toast(editing ? '수정했어요' : '물건을 담았어요');
+    requestAnimationFrame(() => {
+      const card = document.querySelector(`[data-id="${item.id}"]`);
+      if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
   }
 
   /* ── 상세 ───────────────────────── */
