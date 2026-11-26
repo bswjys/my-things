@@ -1,0 +1,20 @@
+{
+  "name": "내 물건 · 구매·보증 관리",
+  "short_name": "내 물건",
+  "description": "산 날짜, 가격, 보증기간, 영수증 사진까지 — 우리 집 가전과 물건을 한곳에. 무상 A/S와 렌탈 만료일을 자동으로 세어 드려요.",
+  "id": "/my-things/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F2F4F6",
+  "theme_color": "#F2F4F6",
+  "lang": "ko",
+  "dir": "ltr",
+  "categories": ["lifestyle", "productivity", "utilities"],
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

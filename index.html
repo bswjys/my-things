@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 물건 · 구매·보증 관리</title>
+<meta name="description" content="산 날짜, 가격, 보증기간, 영수증 사진까지 — 우리 집 가전과 물건을 한곳에. 무상 A/S와 렌탈 만료일을 자동으로 세어 드려요.">
+<meta name="theme-color" content="#F2F4F6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="내 물건">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="stylesheet" href="./styles.css?v=1">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="./icon.svg" alt="" width="40" height="40">
+      <div class="brand-copy">
+        <p class="brand-sub">우리 집 물건 관리</p>
+        <h1 class="brand-title">내 물건</h1>
+      </div>
+    </div>
+    <button type="button" class="icon-btn" id="moreBtn" aria-label="백업·복원 열기" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <circle cx="5" cy="12" r="1.9" fill="currentColor"/>
+        <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+        <circle cx="19" cy="12" r="1.9" fill="currentColor"/>
+      </svg>
+    </button>
+  </header>
+
+  <div class="layout">
+    <aside class="side">
+      <section class="card summary" id="summaryCard" aria-label="전체 요약">
+        <div class="summary-head">
+          <span class="summary-label">등록한 물건</span>
+          <span class="summary-pill" id="sumCaption">구매 0 · 렌탈 0</span>
+        </div>
+        <p class="summary-count"><strong id="sumCount">0</strong><span>개</span></p>
+        <div class="summary-money">
+          <div class="money-row">
+            <span class="money-k">총 구매금액</span>
+            <strong class="money-v" id="sumBuy">0원</strong>
+          </div>
+          <div class="money-row" id="sumRentRow">
+            <span class="money-k">월 렌탈료</span>
+            <strong class="money-v" id="sumRent">0원</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="alert-card" id="alertCard" aria-label="만료 임박" hidden>
+        <div class="alert-head">
+          <span class="alert-dot" aria-hidden="true"></span>
+          <p><strong id="alertCount">0</strong>건이 30일 안에 끝나요</p>
+        </div>
+        <ul class="alert-list" id="alertList"></ul>
+      </section>
+    </aside>
+
+    <main class="main">
+      <div class="filters">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+            <circle cx="10.6" cy="10.6" r="6.6" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M15.6 15.6 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <input type="search" id="searchInput" placeholder="품목명 · 산 곳 · 메모 검색" autocomplete="off" enterkeyhint="search" aria-label="검색">
+          <button type="button" class="search-clear" id="searchClear" aria-label="검색 지우기" hidden>×</button>
+        </div>
+
+        <div class="chip-row cats" id="catFilters" role="tablist" aria-label="카테고리 필터">
+          <button type="button" role="tab" data-cat="all" aria-selected="true">전체</button>
+          <button type="button" role="tab" data-cat="appliance" aria-selected="false">대형가전</button>
+          <button type="button" role="tab" data-cat="it" aria-selected="false">IT/디지털</button>
+          <button type="button" role="tab" data-cat="living" aria-selected="false">생활/주방</button>
+          <button type="button" role="tab" data-cat="etc" aria-selected="false">기타</button>
+        </div>
+
+        <div class="filter-row">
+          <div class="seg seg-sm" id="kindFilters" role="tablist" aria-label="구매·렌탈 필터">
+            <button type="button" role="tab" data-kind="all" aria-selected="true">전체</button>
+            <button type="button" role="tab" data-kind="buy" aria-selected="false">구매</button>
+            <button type="button" role="tab" data-kind="rent" aria-selected="false">렌탈</button>
+          </div>
+          <p class="list-count" id="listCount">전체 0개</p>
+        </div>
+      </div>
+
+      <ul class="cards" id="itemList" aria-label="물건 목록"></ul>
+
+      <div class="empty" id="emptyState" hidden>
+        <div class="empty-art" aria-hidden="true">🧾</div>
+        <p class="empty-title" id="emptyTitle">아직 등록한 물건이 없어요</p>
+        <p class="empty-desc" id="emptyDesc">산 날짜와 보증기간만 적어 두면<br>무상 A/S 끝나는 날을 알아서 세어 드려요.</p>
+        <button type="button" class="btn ghost" id="exampleBtn">예시로 먼저 둘러보기</button>
+      </div>
+    </main>
+  </div>
+</div>
+
+<button type="button" class="fab" id="addBtn"><span aria-hidden="true">＋</span> 물건 추가</button>
+
+<!-- ── 추가·수정 시트 ───────────────────────────── -->
+<div class="overlay" id="addWrap" hidden>
+  <div class="sheet sheet-full" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="addClose">닫기</button>
+      <h2 class="sheet-title" id="addTitle">물건 추가</h2>
+      <button type="button" class="sheet-text strong" id="addSave">저장</button>
+    </div>
+
+    <div class="sheet-body" id="addBody">
+      <!-- ① 날짜 -->
+      <section class="field">
+        <label class="field-label" for="fDate" id="dateLabel">구매일</label>
+        <input type="date" id="fDate" class="input">
+      </section>
+
+      <!-- ② 구분 -->
+      <section class="field">
+        <p class="field-label">구분</p>
+        <div class="seg seg-lg" id="kindSeg" role="tablist" aria-label="구매·렌탈 선택">
+          <button type="button" role="tab" data-kind="buy" aria-selected="true">구매</button>
+          <button type="button" role="tab" data-kind="rent" aria-selected="false">렌탈</button>
+        </div>
+      </section>
+
+      <section class="field" id="priceField">
+        <label class="field-label" for="fPrice">가격</label>
+        <div class="input-money">
+          <input type="text" inputmode="numeric" id="fPrice" placeholder="0" autocomplete="off">
+          <span>원</span>
+        </div>
+      </section>
+
+      <section class="field" id="rentField" hidden>
+        <label class="field-label" for="fMonthly">월 렌탈료</label>
+        <div class="input-money">
+          <input type="text" inputmode="numeric" id="fMonthly" placeholder="0" autocomplete="off">
+          <span>원</span>
+        </div>
+        <p class="field-label mt">약정 기간</p>
+        <div class="chip-row" id="termChips">
+          <button type="button" data-months="12">12개월</button>
+          <button type="button" data-months="24">24개월</button>
+          <button type="button" data-months="36">36개월</button>
+          <button type="button" data-months="60">60개월</button>
+          <button type="button" data-months="custom">직접 입력</button>
+        </div>
+        <div class="custom-per" id="termCustom" hidden>
+          <input type="number" inputmode="numeric" min="1" id="fTermNum" placeholder="36" aria-label="약정 기간 직접 입력">
+          <select id="fTermUnit" aria-label="약정 기간 단위">
+            <option value="month">개월</option>
+            <option value="year">년</option>
+          </select>
+        </div>
+        <p class="calc" id="rentCalc"></p>
+      </section>
+
+      <!-- ③ 품목 -->
+      <section class="field">
+        <label class="field-label" for="fName">품목명</label>
+        <input id="fName" class="input" placeholder="예: 냉장고, 맥북, 워치" autocomplete="off">
+        <div class="chip-row quick" id="quickItems" aria-label="자주 쓰는 품목"></div>
+        <p class="field-label mt">카테고리</p>
+        <div class="chip-row" id="catSeg" role="tablist" aria-label="카테고리 선택"></div>
+      </section>
+
+      <!-- ④ 보증 유무 -->
+      <section class="field">
+        <p class="field-label">보증</p>
+        <div class="seg seg-lg" id="warrantySeg" role="tablist" aria-label="보증 유무">
+          <button type="button" role="tab" data-warranty="yes" aria-selected="true">보증 있음</button>
+          <button type="button" role="tab" data-warranty="no" aria-selected="false">보증 없음</button>
+        </div>
+      </section>
+
+      <!-- ⑤ 보증기간 -->
+      <section class="field" id="warrantyField">
+        <p class="field-label">보증기간</p>
+        <div class="chip-row" id="warrantyChips">
+          <button type="button" data-months="12">1년</button>
+          <button type="button" data-months="24">2년</button>
+          <button type="button" data-months="36">3년</button>
+          <button type="button" data-months="custom">직접 입력</button>
+        </div>
+        <div class="custom-per" id="warrantyCustom" hidden>
+          <input type="number" inputmode="numeric" min="1" id="fWarrantyNum" placeholder="18" aria-label="보증기간 직접 입력">
+          <select id="fWarrantyUnit" aria-label="보증기간 단위">
+            <option value="month">개월</option>
+            <option value="year">년</option>
+          </select>
+        </div>
+        <p class="calc" id="warrantyCalc"></p>
+      </section>
+
+      <!-- ⑥ 산 곳 -->
+      <section class="field">
+        <label class="field-label" for="fStore">산 곳</label>
+        <input id="fStore" class="input" placeholder="예: 쿠팡, 삼성스토어, 코웨이" autocomplete="off">
+        <div class="chip-row quick" id="storeChips" aria-label="최근 산 곳"></div>
+      </section>
+
+      <!-- ⑦ 사진 + 메모 -->
+      <section class="field">
+        <p class="field-label">영수증·모델명 사진 <span class="field-aside">최대 2장</span></p>
+        <div class="photo-grid" id="photoGrid"></div>
+        <input type="file" id="photoInput" accept="image/*" multiple hidden>
+        <p class="field-hint">영수증, 제품 라벨(모델명·시리얼)을 찍어 두면 나중에 편해요.<br>사진을 누르면 크게 볼 수 있어요.</p>
+        <label class="field-label mt" for="fMemo">메모</label>
+        <textarea id="fMemo" class="input" rows="3" placeholder="예: 3년 무상, 설치일 3/5, 시리얼 A1B2"></textarea>
+      </section>
+
+      <p class="sheet-foot-note">이 기기에만 저장돼요. 폰을 바꾸기 전엔 꼭 백업해 주세요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 상세 시트 ───────────────────────────── -->
+<div class="overlay" id="detailWrap" hidden>
+  <div class="sheet sheet-detail" role="dialog" aria-modal="true" aria-labelledby="detailName">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="detailClose">닫기</button>
+      <h2 class="sheet-title" id="detailName">물건</h2>
+      <span class="sheet-text ghosted" aria-hidden="true">&nbsp;</span>
+    </div>
+    <div class="sheet-body" id="detailBody"></div>
+    <div class="detail-actions">
+      <button type="button" class="btn primary" id="detailEdit">수정</button>
+      <button type="button" class="btn danger-ghost" id="detailDelete">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── 사진 크게 보기 ───────────────────────────── -->
+<div class="zoom" id="zoomWrap" hidden>
+  <button type="button" class="zoom-close" id="zoomClose" aria-label="사진 닫기">×</button>
+  <img id="zoomImg" alt="첨부한 사진 크게 보기">
+</div>
+
+<!-- ── 더보기 시트 ───────────────────────────── -->
+<div class="overlay" id="moreWrap" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="moreTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="moreClose">닫기</button>
+      <h2 class="sheet-title" id="moreTitle">백업 · 복원</h2>
+      <span class="sheet-text ghosted" aria-hidden="true">&nbsp;</span>
+    </div>
+    <div class="sheet-body">
+      <p class="more-desc">목록과 사진을 한 파일(JSON)로 내려받아 두면, 폰을 바꾸거나 지웠을 때 그대로 되살릴 수 있어요.</p>
+      <div class="more-info" id="moreInfo"></div>
+      <button type="button" class="more-btn" id="backupBtn">
+        <span class="more-icon" aria-hidden="true">⬇️</span>
+        <span class="more-copy"><strong>백업 파일 내려받기</strong><small>사진까지 함께 저장해요</small></span>
+      </button>
+      <button type="button" class="more-btn" id="restoreBtn">
+        <span class="more-icon" aria-hidden="true">⬆️</span>
+        <span class="more-copy"><strong>백업 파일로 복원하기</strong><small>지금 목록은 백업 내용으로 바뀌어요</small></span>
+      </button>
+      <input type="file" id="restoreInput" accept=".json,application/json" hidden>
+      <p class="sheet-foot-note">실시간 공유는 없어요. 이 기기의 저장 공간에만 남습니다.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 확인 창 ───────────────────────────── -->
+<div class="overlay" id="confirmWrap" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle">확인</h3>
+    <p id="confirmDesc"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="confirmCancel">취소</button>
+      <button type="button" class="btn primary" id="confirmOk">확인</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="./app.js?v=1"></script>
+</body>
+</html>
