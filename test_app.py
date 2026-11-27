@@ -4,16 +4,17 @@
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, 빈 목록 안내·예시 채우기
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, 예시 없이 빈 목록 안내
+  · 상단 요약 카드 접기/펼치기 · 접힘 상태 localStorage 기억
   · 입력 순서(날짜 → 구분 → 가격/렌탈료 → 품목 → 보증 → 보증기간 → 산 곳 → 사진·메모)
   · 구매 등록 · 렌탈 등록(약정 36/60개월 직접 입력) · 만료일 D-day 자동 계산
   · 영수증 사진 canvas 900px 이하 JPEG 압축 · 2장 제한 · 눌러서 크게 보기
   · 요약(건수·총 구매금액·월 렌탈료) · 30일 임박 알림 · 카테고리/구매·렌탈 필터 · 검색
   · 산 지 N년 N개월 · 무상 A/S D-day·만료됨·보증 없음 배지
   · 상세 · 수정(사진 유지) · 삭제(확인 창)
-  · JSON 백업 내려받기 / 복원(사진 포함)
+  · JSON 백업 내려받기 / 복원(사진 포함) · ⋯ 메뉴 전체 비우기(예시 데이터 정리)
   · 390 / 1280 가로 넘침 0 · 외부 전송 0 · 콘솔 오류 0
-  · 스크린샷 downloads/my_things/01~03
+  · 스크린샷 downloads/my_things/01~04_v3_home_390
 """
 import asyncio
 import base64
@@ -261,7 +262,17 @@ async def run():
         check("빈 목록 문구", "아직 등록한 물건이 없어요" in (await page0.inner_text("#emptyTitle")))
         check("처음엔 요약 0개", (await page0.inner_text("#sumCount")) == "0")
         check("임박 알림은 숨김", await page0.is_hidden("#alertCard"))
-        check("예시 버튼 보임", await page0.is_visible("#exampleBtn"))
+        check("예시 채우기 버튼 없음", await page0.locator("#exampleBtn").count() == 0)
+        check("빈 상태 ＋ 물건 추가 안내", "＋ 물건 추가" in (await page0.inner_text("#emptyDesc")),
+              await page0.inner_text("#emptyDesc"))
+        check("빈 상태에 버튼 없이 깔끔", await page0.locator("#emptyState .btn").count() == 0)
+        check("첫 실행은 빈 목록", await page0.locator(".item").count() == 0)
+        check("첫 실행에 예시 저장 안 함", await page0.evaluate(
+            "() => (localStorage.getItem('mythings.v1') ? JSON.parse(localStorage.getItem('mythings.v1')).items.length : 0)") == 0)
+        check("목록에 예시 품목 없음", "맥북" not in (await page0.inner_text("#itemList")))
+        check("요약 카드 기본 펼침", await page0.is_visible("#summaryBody"))
+        check("요약 카드 aria-expanded=true", (await page0.get_attribute("#summaryToggle", "aria-expanded")) == "true")
+        check("접힘 요약은 숨김", await page0.is_hidden("#sumBrief"))
         check("하단 추가 버튼", await page0.is_visible("#addBtn"))
 
         manifest = await page0.evaluate("fetch('./manifest.webmanifest').then(r => r.json())")
@@ -269,9 +280,13 @@ async def run():
         check("manifest 아이콘 3종", len(manifest.get("icons", [])) == 3)
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 my-things-v2", "my-things-v2" in sw)
+        check("sw 캐시 이름 my-things-v3", "my-things-v3" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=2", "styles.css?v=2" in html and "app.js?v=2" in html)
+        check("index ?v=3", "styles.css?v=3" in html and "app.js?v=3" in html)
+        check("아이폰 화면 고정 유지(viewport)", "user-scalable=no" in html and "viewport-fit=cover" in html)
+        css = await page0.evaluate("fetch('./styles.css').then(r => r.text())")
+        check("아이폰 화면 고정 유지(css)", "overflow-x: hidden" in css and "touch-action: manipulation" in css
+              and "font-size: max(16px, 1em)" in css)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
                       "apple-touch-icon.png", "manifest.webmanifest"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -284,14 +299,70 @@ async def run():
         app_src = open(os.path.join(BASE, "app.js"), encoding="utf-8").read()
         check("실시간 공유 코드 없음", "firebase" not in app_src.lower() and "websocket" not in app_src.lower())
         check("저장 키 mythings.v1", "mythings.v1" in app_src)
+        check("예시 자동 채움 코드 없음", "seedExample" not in app_src and "exampleBtn" not in app_src)
 
-        await page0.click("#exampleBtn")
-        await page0.wait_for_timeout(400)
-        check("예시 3개 담김", await page0.locator(".item").count() == 3,
-              f"{await page0.locator('.item').count()}개")
-        check("예시 담은 뒤 요약 3개", (await page0.inner_text("#sumCount")) == "3")
-        check("예시 담은 뒤 안내 사라짐", await page0.is_hidden("#emptyState"))
+        await page0.screenshot(path=os.path.join(SHOTS, "06_v3_empty_390.png"))
+        check("06_v3_empty_390.png", os.path.getsize(os.path.join(SHOTS, "06_v3_empty_390.png")) > 20000)
+
+        # 0개일 때도 접힘 요약은 '0개'
+        await page0.click("#summaryToggle")
+        await page0.wait_for_timeout(250)
+        check("0개 접힘: 본문 숨김", await page0.is_hidden("#summaryBody"))
+        check("0개 접힘: '0개' 요약", (await page0.inner_text("#sumBrief")) == "0개",
+              await page0.inner_text("#sumBrief"))
+        await page0.click("#summaryToggle")
+        await page0.wait_for_timeout(200)
+        check("다시 누르면 펼침", await page0.is_visible("#summaryBody"))
         await ctx0.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[1b] 요약 카드 접기·펼치기 · 접힘 기억")
+        ctxS, pageS = await new_page(browser, seed=SEED)
+        await goto(pageS, port)
+        await pageS.wait_for_timeout(250)
+        expanded_h = await pageS.evaluate("document.getElementById('summaryCard').getBoundingClientRect().height")
+        check("접기 전 본문 보임", await pageS.is_visible("#summaryBody"))
+        check("접기 전 캡션 보임", await pageS.is_visible("#sumCaption") and "구매 4 · 렌탈 1" == (await pageS.inner_text("#sumCaption")))
+        check("접기 전 접힘 요약 숨김", await pageS.is_hidden("#sumBrief"))
+        await pageS.click("#summaryToggle")
+        await pageS.wait_for_timeout(300)
+        collapsed_h = await pageS.evaluate("document.getElementById('summaryCard').getBoundingClientRect().height")
+        check("헤더 누르면 접힘", await pageS.is_hidden("#summaryBody"))
+        check("접힘: '등록한 물건' 제목 보임", await pageS.is_visible(".summary-label"))
+        check("접힘: '5개' 요약 보임", (await pageS.inner_text("#sumBrief")) == "5개", await pageS.inner_text("#sumBrief"))
+        check("접힘: 구매·렌탈 캡션 숨김", await pageS.is_hidden("#sumCaption"))
+        check("접힘: 화살표 아이콘 보임", await pageS.is_visible(".summary-arrow"))
+        check("접힘: aria-expanded=false", (await pageS.get_attribute("#summaryToggle", "aria-expanded")) == "false")
+        check("접힘: 카드 높이 줄어듦", collapsed_h < expanded_h - 40, f"{expanded_h} → {collapsed_h}")
+        overflow = await pageS.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("390 접힘 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        ui_saved = await pageS.evaluate("() => JSON.parse(localStorage.getItem('mythings.ui') || 'null')")
+        check("접힘 상태 localStorage 저장", bool(ui_saved) and ui_saved.get("summaryCollapsed") is True, str(ui_saved))
+        await pageS.screenshot(path=os.path.join(SHOTS, "05_v3_collapsed_390.png"))
+        check("05_v3_collapsed_390.png", os.path.getsize(os.path.join(SHOTS, "05_v3_collapsed_390.png")) > 20000)
+
+        await pageS.reload(wait_until="networkidle")
+        await pageS.wait_for_function("document.documentElement.dataset.ready === '1'")
+        await pageS.wait_for_timeout(200)
+        check("다시 열어도 접힘 유지", await pageS.is_hidden("#summaryBody"))
+        check("다시 열어도 '5개' 요약", (await pageS.inner_text("#sumBrief")) == "5개")
+        check("다시 열어도 aria-expanded=false", (await pageS.get_attribute("#summaryToggle", "aria-expanded")) == "false")
+        check("다시 열어도 목록은 5개", await pageS.locator(".item").count() == 5)
+
+        await pageS.click("#summaryToggle")
+        await pageS.wait_for_timeout(300)
+        check("다시 누르면 펼쳐짐", await pageS.is_visible("#summaryBody"))
+        check("펼치면 개수·금액 보임", (await pageS.inner_text("#sumCount")) == "5"
+              and (await pageS.inner_text("#sumBuy")) == won(1890000 + 1590000 + 420000 + 129000))
+        check("펼치면 캡션 다시 보임", await pageS.is_visible("#sumCaption"))
+        check("펼치면 접힘 요약 숨김", await pageS.is_hidden("#sumBrief"))
+        ui_saved = await pageS.evaluate("() => JSON.parse(localStorage.getItem('mythings.ui') || 'null')")
+        check("펼침 상태도 저장", bool(ui_saved) and ui_saved.get("summaryCollapsed") is False, str(ui_saved))
+        await pageS.reload(wait_until="networkidle")
+        await pageS.wait_for_function("document.documentElement.dataset.ready === '1'")
+        await pageS.wait_for_timeout(200)
+        check("펼침도 다시 열면 유지", await pageS.is_visible("#summaryBody"))
+        await ctxS.close()
 
         # ─────────────────────────────────────────────
         print("\n[2] 입력 순서 · 기본값")
@@ -629,6 +700,45 @@ async def run():
             check("복원 가격", fridge["price"] == 1990000, str(fridge["price"]))
             check("복원 후 요약", (await page3.inner_text("#sumBuy")) == won(1990000 + 1590000 + 420000))
             await ctx3.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[9b] ⋯ 메뉴 · 전체 비우기(예시 데이터 정리)")
+        await page2.wait_for_timeout(200)
+        check("비우기 전 4개", await page2.locator(".item").count() == 4)
+        await page2.click("#moreBtn")
+        await page2.wait_for_timeout(250)
+        check("전체 비우기 버튼 보임", await page2.is_visible("#clearAllBtn"))
+        check("전체 비우기 안내 문구", "예시 데이터까지" in (await page2.inner_text("#clearAllBtn")),
+              await page2.inner_text("#clearAllBtn"))
+        check("전체 비우기 버튼은 눈에 띄는 색", "danger" in (await page2.get_attribute("#clearAllBtn", "class")))
+        await page2.screenshot(path=os.path.join(SHOTS, "07_v3_more_390.png"))
+        check("07_v3_more_390.png", os.path.getsize(os.path.join(SHOTS, "07_v3_more_390.png")) > 20000)
+        await page2.click("#clearAllBtn")
+        await page2.wait_for_timeout(350)
+        check("비우기 확인 창", await page2.is_visible("#confirmWrap"))
+        check("확인 창에 개수 안내", "4개" in (await page2.inner_text("#confirmDesc")),
+              await page2.inner_text("#confirmDesc"))
+        check("확인 창은 위험 색 버튼", "danger" in (await page2.get_attribute("#confirmOk", "class")))
+        await page2.screenshot(path=os.path.join(SHOTS, "08_v3_clear_confirm_390.png"))
+        check("08_v3_clear_confirm_390.png", os.path.getsize(os.path.join(SHOTS, "08_v3_clear_confirm_390.png")) > 20000)
+        await page2.click("#confirmCancel")
+        await page2.wait_for_timeout(300)
+        check("취소하면 그대로 4개", await page2.locator(".item").count() == 4)
+        check("취소하면 더보기 닫힘", await page2.is_hidden("#moreWrap"))
+        await page2.click("#moreBtn")
+        await page2.wait_for_timeout(250)
+        await page2.click("#clearAllBtn")
+        await page2.wait_for_timeout(300)
+        await page2.click("#confirmOk")
+        await page2.wait_for_timeout(500)
+        check("전체 비우기 후 0개", await page2.locator(".item").count() == 0,
+              f"{await page2.locator('.item').count()}개")
+        check("전체 비우기 후 빈 상태 안내", await page2.is_visible("#emptyState")
+              and "아직 등록한 물건이 없어요" in (await page2.inner_text("#emptyTitle")))
+        check("전체 비우기 후 요약 0", (await page2.inner_text("#sumCount")) == "0")
+        check("전체 비우기 후 캡션", (await page2.inner_text("#sumCaption")) == "구매 0 · 렌탈 0")
+        check("전체 비우기 후 저장소 비움", await page2.evaluate(
+            "() => JSON.parse(localStorage.getItem('mythings.v1')).items.length") == 0)
         await ctx2.close()
 
         # ─────────────────────────────────────────────
@@ -640,6 +750,8 @@ async def run():
         check("390 목록 가로 넘침 0", overflow <= 1, f"{overflow}px")
         await page4.screenshot(path=os.path.join(SHOTS, "01_list_390.png"))
         check("01_list_390.png", os.path.getsize(os.path.join(SHOTS, "01_list_390.png")) > 20000)
+        await page4.screenshot(path=os.path.join(SHOTS, "04_v3_home_390.png"), full_page=False)
+        check("04_v3_home_390.png", os.path.getsize(os.path.join(SHOTS, "04_v3_home_390.png")) > 20000)
         await open_detail(page4, "seed-fridge")
         overflow = await page4.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("390 상세 가로 넘침 0", overflow <= 1, f"{overflow}px")

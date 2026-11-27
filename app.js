@@ -1,13 +1,16 @@
-/* 내 물건 · 구매·보증 관리 (v1)
+/* 내 물건 · 구매·보증 관리 (v3)
  *  - localStorage 한 곳에만 저장 (실시간 공유 없음)
  *  - 영수증·모델명 사진은 canvas 로 900px 이하 JPEG 압축 후 저장
  *  - 보증/렌탈 만료일과 D-day, 산 지 N년 N개월을 자동 계산
+ *  - 상단 요약 카드는 접기/펼치기 (접힘 상태는 localStorage 에 기억)
+ *  - 예시 데이터 자동 채움 없음 · 처음엔 빈 상태로 시작
  */
 (() => {
   'use strict';
 
   const KEY = 'mythings.v1';
-  const VERSION = 1;
+  const UI_KEY = 'mythings.ui';
+  const VERSION = 3;
 
   const CATS = [
     { id: 'appliance', label: '대형가전' },
@@ -138,15 +141,17 @@
   let form = null;
   let toastTimer = null;
   let confirmResolver = null;
+  const ui = { summaryCollapsed: false };
 
   const els = {};
 
   function cacheEls() {
     const ids = [
-      'sumCount', 'sumBuy', 'sumRent', 'sumRentRow', 'sumCaption',
+      'sumCount', 'sumBuy', 'sumRent', 'sumRentRow', 'sumCaption', 'sumBrief',
+      'summaryCard', 'summaryToggle', 'summaryBody',
       'alertCard', 'alertCount', 'alertList',
       'searchInput', 'searchClear', 'catFilters', 'kindFilters', 'listCount',
-      'itemList', 'emptyState', 'emptyTitle', 'emptyDesc', 'exampleBtn',
+      'itemList', 'emptyState', 'emptyTitle', 'emptyDesc',
       'addBtn', 'addWrap', 'addClose', 'addSave', 'addTitle', 'addBody',
       'fDate', 'dateLabel', 'kindSeg', 'priceField', 'fPrice', 'rentField', 'fMonthly',
       'termChips', 'termCustom', 'fTermNum', 'fTermUnit', 'rentCalc',
@@ -157,6 +162,7 @@
       'detailWrap', 'detailName', 'detailClose', 'detailBody', 'detailEdit', 'detailDelete',
       'zoomWrap', 'zoomImg', 'zoomClose',
       'moreBtn', 'moreWrap', 'moreClose', 'moreInfo', 'backupBtn', 'restoreBtn', 'restoreInput',
+      'clearAllBtn',
       'confirmWrap', 'confirmTitle', 'confirmDesc', 'confirmOk', 'confirmCancel',
       'toast',
     ];
@@ -206,6 +212,39 @@
       toast('저장 공간이 가득 찼어요. 사진을 줄이거나 백업 후 정리해 주세요.');
       return false;
     }
+  }
+
+  /* ── 화면 설정(접힘) 기억 ───────────────────────── */
+  function loadUi() {
+    try {
+      const raw = localStorage.getItem(UI_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data && typeof data === 'object') ui.summaryCollapsed = !!data.summaryCollapsed;
+    } catch (err) {
+      /* 설정을 읽지 못해도 앱은 그대로 연다 */
+    }
+  }
+
+  function saveUi() {
+    try {
+      localStorage.setItem(UI_KEY, JSON.stringify({ summaryCollapsed: ui.summaryCollapsed }));
+    } catch (err) {
+      /* 저장 공간이 꽉 차도 화면은 동작 */
+    }
+  }
+
+  function applySummaryState() {
+    const collapsed = ui.summaryCollapsed;
+    els.summaryCard.classList.toggle('is-collapsed', collapsed);
+    els.summaryToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    els.summaryBody.hidden = collapsed;
+  }
+
+  function toggleSummary() {
+    ui.summaryCollapsed = !ui.summaryCollapsed;
+    saveUi();
+    applySummaryState();
   }
 
   /* ── 계산 ───────────────────────── */
@@ -281,6 +320,7 @@
     const buyTotal = buyItems.reduce((s, i) => s + i.price, 0);
     const rentTotal = rentItems.reduce((s, i) => s + i.monthly, 0);
     els.sumCount.textContent = String(state.items.length);
+    els.sumBrief.textContent = `${state.items.length}개`;
     els.sumBuy.textContent = won(buyTotal);
     els.sumRent.textContent = won(rentTotal);
     els.sumRentRow.hidden = rentItems.length === 0;
@@ -356,12 +396,10 @@
       els.emptyState.hidden = false;
       if (state.items.length === 0) {
         els.emptyTitle.textContent = '아직 등록한 물건이 없어요';
-        els.emptyDesc.innerHTML = '산 날짜와 보증기간만 적어 두면<br>무상 A/S 끝나는 날을 알아서 세어 드려요.';
-        els.exampleBtn.hidden = false;
+        els.emptyDesc.innerHTML = '산 날짜와 보증기간만 적어 두면<br>무상 A/S 끝나는 날을 알아서 세어 드려요.<br><span class="empty-cta">＋ 물건 추가를 눌러 첫 물건을 담아 보세요</span>';
       } else {
         els.emptyTitle.textContent = '조건에 맞는 물건이 없어요';
         els.emptyDesc.innerHTML = '필터를 바꾸거나 검색어를 지워 보세요.';
-        els.exampleBtn.hidden = true;
       }
     } else {
       els.emptyState.hidden = true;
@@ -870,27 +908,43 @@
     toast(`${clean.length}개를 불러왔어요`);
   }
 
-  /* ── 예시 ───────────────────────── */
-  function seedExample() {
-    if (state.items.length) return;
-    const t = todayISO();
-    const samples = [
-      { name: '냉장고', kind: 'buy', category: 'appliance', date: addMonths(t, -28), price: 1890000, warranty: true, warrantyMonths: 24, store: '삼성스토어', memo: '4도어 · 설치일 3월 5일' },
-      { name: '정수기', kind: 'rent', category: 'living', date: addMonths(t, -30), monthly: 29900, months: 36, warranty: false, warrantyMonths: 0, store: '코웨이', memo: '36개월 약정 · 방문 관리' },
-      { name: '맥북 에어', kind: 'buy', category: 'it', date: addMonths(t, -2), price: 1590000, warranty: true, warrantyMonths: 12, store: '쿠팡', memo: '국내 정품' },
-    ].map((s, idx) => normalize({ ...s, id: uid(), createdAt: Date.now() + idx, updatedAt: Date.now() + idx }));
+  /* ── 전체 비우기(예시 데이터 정리) ─────────────────
+   * v2까지 빈 화면의 '예시로 먼저 둘러보기'로 담긴 예시 3개가 남아 있는
+   * 기기도 ⋯ 메뉴에서 한 번에 깔끔히 비울 수 있게 한다. */
+  async function clearAllItems() {
+    if (!state.items.length) {
+      toast('비울 물건이 없어요');
+      return;
+    }
+    els.moreWrap.hidden = true;
+    lockBody();
+
+    const ok = await askConfirm({
+      title: '등록한 물건을 모두 비울까요?',
+      desc: `예시 데이터까지 <strong>${state.items.length}개</strong>가 모두 사라져요.<br>사진과 메모도 함께 지워지고, 되돌릴 수 없어요.<br>필요하면 먼저 백업 파일을 내려받아 두세요.`,
+      ok: '전체 비우기',
+      tone: 'danger',
+    });
+    if (!ok) return;
 
     const prev = state.items.slice();
-    state.items = samples;
+    state.items = [];
     if (!save()) { state.items = prev; render(); return; }
+
+    state.cat = 'all';
+    state.kind = 'all';
+    state.q = '';
+    els.searchInput.value = '';
     render();
-    toast('예시 3개를 담았어요. 지우고 내 물건을 넣어 보세요.');
+    toast('모두 비웠어요. 내 물건을 하나씩 담아 보세요.');
   }
 
   /* ── 이벤트 ───────────────────────── */
   function bindEvents() {
     els.addBtn.addEventListener('click', () => openForm());
-    els.exampleBtn.addEventListener('click', seedExample);
+
+    // 요약 카드 접기/펼치기
+    els.summaryToggle.addEventListener('click', toggleSummary);
 
     // 목록
     els.itemList.addEventListener('click', (e) => {
@@ -1080,6 +1134,7 @@
     els.moreClose.addEventListener('click', () => { els.moreWrap.hidden = true; lockBody(); });
     els.backupBtn.addEventListener('click', backup);
     els.restoreBtn.addEventListener('click', () => els.restoreInput.click());
+    els.clearAllBtn.addEventListener('click', clearAllItems);
     els.restoreInput.addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       e.target.value = '';
@@ -1118,8 +1173,10 @@
     cacheEls();
     buildStaticChips();
     bindEvents();
+    loadUi();
     load();
     render();
+    applySummaryState();
     document.documentElement.dataset.ready = '1';
 
     if ('serviceWorker' in navigator) {
@@ -1133,6 +1190,7 @@
     version: VERSION,
     get items() { return state.items; },
     get filter() { return { cat: state.cat, kind: state.kind, q: state.q }; },
+    get ui() { return { summaryCollapsed: ui.summaryCollapsed }; },
     addMonths,
     daysUntil,
     elapsedMonths,
