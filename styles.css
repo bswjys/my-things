@@ -45,6 +45,17 @@ body {
 
 body.locked { overflow: hidden; }
 
+/* 시트가 열린 동안 배경 고정 — top 은 여는 순간의 스크롤 위치로 JS가 맞춘다 */
+body.modal-open {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pan-y;
+}
+
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 img { display: block; max-width: 100%; }
@@ -287,6 +298,7 @@ p, h1, h2, h3 { margin: 0; }
 .cards { display: grid; gap: 10px; margin-top: 12px; }
 
 .item {
+  position: relative;
   background: #fff;
   border-radius: var(--r-md);
   box-shadow: var(--shadow-soft);
@@ -300,9 +312,27 @@ p, h1, h2, h3 { margin: 0; }
   align-items: flex-start;
   gap: 13px;
   width: 100%;
-  padding: 14px;
+  padding: 14px 46px 14px 14px;
   text-align: left;
 }
+
+/* 카드 오른쪽 위 작은 휴지통 — 상세에 들어가지 않고 바로 삭제 */
+.item-del {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+  background: transparent;
+  transition: background .12s ease, color .12s ease;
+}
+.item-del:hover { background: #FFF1F2; color: var(--danger); }
+.item-del:active { background: #FFE4E6; color: var(--danger); }
+.item-del:focus-visible { background: #FFF1F2; color: var(--danger); outline: 2px solid var(--blue); outline-offset: 1px; }
 
 .item-thumb {
   flex: none;
@@ -420,6 +450,8 @@ p, h1, h2, h3 { margin: 0; }
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  overflow: hidden;
+  overscroll-behavior: contain;
   animation: fade .18s ease;
 }
 @media (min-width: 641px) {
@@ -437,6 +469,9 @@ p, h1, h2, h3 { margin: 0; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   animation: up .26s cubic-bezier(.22, .8, .3, 1);
   box-shadow: 0 -8px 40px rgba(23, 31, 40, .18);
 }
@@ -470,6 +505,9 @@ p, h1, h2, h3 { margin: 0; }
 .sheet-body {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   padding: 18px 18px calc(24px + env(safe-area-inset-bottom));
 }

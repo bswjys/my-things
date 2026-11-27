@@ -5,16 +5,18 @@
 
 검증 항목
   · PWA 자원(manifest·sw·아이콘)과 첫 화면, 예시 없이 빈 목록 안내
+  · v1/v2 예시 3개만 남은 기기 한 번 자동 초기화(직접 담은 물건·flag 는 보존)
   · 상단 요약 카드 접기/펼치기 · 접힘 상태 localStorage 기억
   · 입력 순서(날짜 → 구분 → 가격/렌탈료 → 품목 → 보증 → 보증기간 → 산 곳 → 사진·메모)
   · 구매 등록 · 렌탈 등록(약정 36/60개월 직접 입력) · 만료일 D-day 자동 계산
   · 영수증 사진 canvas 900px 이하 JPEG 압축 · 2장 제한 · 눌러서 크게 보기
   · 요약(건수·총 구매금액·월 렌탈료) · 30일 임박 알림 · 카테고리/구매·렌탈 필터 · 검색
   · 산 지 N년 N개월 · 무상 A/S D-day·만료됨·보증 없음 배지
-  · 상세 · 수정(사진 유지) · 삭제(확인 창)
-  · JSON 백업 내려받기 / 복원(사진 포함) · ⋯ 메뉴 전체 비우기(예시 데이터 정리)
+  · 상세 · 수정(사진 유지) · 삭제(확인 창) · 목록 카드에서 하나씩 바로 삭제
+  · 시트를 열면 배경 스크롤 잠금·닫으면 스크롤 위치 복원 · 가로 흔들림 0
+  · JSON 백업 내려받기 / 복원(사진 포함) · ⋯ 메뉴 전체 비우기
   · 390 / 1280 가로 넘침 0 · 외부 전송 0 · 콘솔 오류 0
-  · 스크린샷 downloads/my_things/01~04_v3_home_390
+  · 스크린샷 downloads/my_things/01~13 v4
 """
 import asyncio
 import base64
@@ -200,7 +202,25 @@ def build_seed(receipt_url):
     ]
 
 
-async def new_page(browser, width=390, height=844, seed=None):
+def legacy_seed():
+    """v1/v2 빈 화면의 '예시로 먼저 둘러보기'가 담던 기본 예시 3개 (그대로)."""
+    return [
+        dict(id="v1-fridge", name="냉장고", kind="buy", category="appliance",
+             date=add_months(TODAY, -28).isoformat(), price=1890000, monthly=0, months=0,
+             warranty=True, warrantyMonths=24, store="삼성스토어",
+             memo="4도어 · 설치일 3월 5일", photos=[], createdAt=9, updatedAt=9),
+        dict(id="v1-cleaner", name="정수기", kind="rent", category="living",
+             date=add_months(TODAY, -30).isoformat(), price=0, monthly=29900, months=36,
+             warranty=False, warrantyMonths=0, store="코웨이",
+             memo="36개월 약정 · 방문 관리", photos=[], createdAt=8, updatedAt=8),
+        dict(id="v1-mac", name="맥북 에어", kind="buy", category="it",
+             date=add_months(TODAY, -2).isoformat(), price=1590000, monthly=0, months=0,
+             warranty=True, warrantyMonths=12, store="쿠팡",
+             memo="국내 정품", photos=[], createdAt=7, updatedAt=7),
+    ]
+
+
+async def new_page(browser, width=390, height=844, seed=None, extra_script=None):
     ctx = await browser.new_context(
         viewport={"width": width, "height": height},
         device_scale_factor=2,
@@ -213,11 +233,15 @@ async def new_page(browser, width=390, height=844, seed=None):
     page.on("request", lambda r: EXTERNAL.append(r.url) if r.url.startswith("http") and "127.0.0.1" not in r.url else None)
     if seed is not None:
         payload = json.dumps({"version": 1, "items": seed})
+        # 첫 진입에만 심는다 (앱이 저장한 내용을 다시 열었을 때 덮어쓰지 않도록)
         await page.add_init_script(
-            "localStorage.setItem('mythings.v1', " + json.dumps(payload) + ");"
+            "(function () { try { if (!localStorage.getItem('mythings.v1'))"
+            " localStorage.setItem('mythings.v1', " + json.dumps(payload) + "); } catch (e) {} })();"
         )
     else:
         await page.add_init_script("try { localStorage.clear(); } catch (e) {}")
+    if extra_script:
+        await page.add_init_script(extra_script)
     return ctx, page
 
 
@@ -280,9 +304,9 @@ async def run():
         check("manifest 아이콘 3종", len(manifest.get("icons", [])) == 3)
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 my-things-v3", "my-things-v3" in sw)
+        check("sw 캐시 이름 my-things-v4", "my-things-v4" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=3", "styles.css?v=3" in html and "app.js?v=3" in html)
+        check("index ?v=4", "styles.css?v=4" in html and "app.js?v=4" in html)
         check("아이폰 화면 고정 유지(viewport)", "user-scalable=no" in html and "viewport-fit=cover" in html)
         css = await page0.evaluate("fetch('./styles.css').then(r => r.text())")
         check("아이폰 화면 고정 유지(css)", "overflow-x: hidden" in css and "touch-action: manipulation" in css
@@ -300,6 +324,8 @@ async def run():
         check("실시간 공유 코드 없음", "firebase" not in app_src.lower() and "websocket" not in app_src.lower())
         check("저장 키 mythings.v1", "mythings.v1" in app_src)
         check("예시 자동 채움 코드 없음", "seedExample" not in app_src and "exampleBtn" not in app_src)
+        check("v4 예시 정리 코드 있음", "mythings.migrated.v4" in app_src and "isLegacySample" in app_src)
+        check("앱 버전 v4", "const VERSION = 4;" in app_src)
 
         await page0.screenshot(path=os.path.join(SHOTS, "06_v3_empty_390.png"))
         check("06_v3_empty_390.png", os.path.getsize(os.path.join(SHOTS, "06_v3_empty_390.png")) > 20000)
@@ -363,6 +389,75 @@ async def run():
         await pageS.wait_for_timeout(200)
         check("펼침도 다시 열면 유지", await pageS.is_visible("#summaryBody"))
         await ctxS.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[1c] v1/v2 예시 3개만 남은 기기 자동 초기화")
+        LEGACY = legacy_seed()
+        ctxL, pageL = await new_page(browser, seed=LEGACY)
+        await goto(pageL, port)
+        await pageL.wait_for_timeout(250)
+        check("예시 3개만 있으면 자동으로 0개", await pageL.locator(".item").count() == 0,
+              f"{await pageL.locator('.item').count()}개")
+        check("자동 초기화 후 빈 상태 안내", await pageL.is_visible("#emptyState"))
+        check("자동 초기화 후 요약 0", (await pageL.inner_text("#sumCount")) == "0")
+        check("자동 초기화 후 캡션", (await pageL.inner_text("#sumCaption")) == "구매 0 · 렌탈 0",
+              await pageL.inner_text("#sumCaption"))
+        check("자동 초기화 저장소 0개", await pageL.evaluate(
+            "() => JSON.parse(localStorage.getItem('mythings.v1')).items.length") == 0)
+        check("자동 초기화 flag 기록", await pageL.evaluate(
+            "() => localStorage.getItem('mythings.migrated.v4')") == "1")
+        check("자동 초기화 후 예시 흔적 없음", "맥북" not in (await pageL.inner_text("#itemList")))
+        await pageL.reload(wait_until="networkidle")
+        await pageL.wait_for_function("document.documentElement.dataset.ready === '1'")
+        await pageL.wait_for_timeout(200)
+        check("다시 열어도 0개 유지", await pageL.locator(".item").count() == 0)
+        check("다시 열어도 flag 유지", await pageL.evaluate(
+            "() => localStorage.getItem('mythings.migrated.v4')") == "1")
+        await ctxL.close()
+
+        # 예시 2개(하나 지움)도 사용자가 담은 물건이 없으니 정리
+        ctxL2, pageL2 = await new_page(browser, seed=LEGACY[:2])
+        await goto(pageL2, port)
+        await pageL2.wait_for_timeout(200)
+        check("예시 일부만 남아도 자동 정리", await pageL2.locator(".item").count() == 0,
+              f"{await pageL2.locator('.item').count()}개")
+        await ctxL2.close()
+
+        # 직접 담은 물건이 함께 있으면 건드리지 않음
+        USER_ITEM = [dict(id="user-watch", name="워치", kind="buy", category="it",
+                          date=WATCH_DATE.isoformat(), price=420000, monthly=0, months=0,
+                          warranty=True, warrantyMonths=12, store="네이버",
+                          memo="", photos=[], createdAt=2, updatedAt=2)]
+        ctxL3, pageL3 = await new_page(browser, seed=LEGACY + USER_ITEM)
+        await goto(pageL3, port)
+        await pageL3.wait_for_timeout(250)
+        check("예시+직접 담은 물건은 보존", await pageL3.locator(".item").count() == 4,
+              f"{await pageL3.locator('.item').count()}개")
+        check("보존된 예시 보임", "냉장고" in (await pageL3.inner_text("#itemList")))
+        check("보존된 직접 물건 보임", "워치" in (await pageL3.inner_text("#itemList")))
+        check("보존 시 저장소 4개", await pageL3.evaluate(
+            "() => JSON.parse(localStorage.getItem('mythings.v1')).items.length") == 4)
+        await ctxL3.close()
+
+        # 예시를 사용자가 고쳤으면(=직접 손댄 물건) 건드리지 않음
+        EDITED = [dict(item) for item in LEGACY]
+        EDITED[0]["price"] = 1990000
+        ctxL4, pageL4 = await new_page(browser, seed=EDITED)
+        await goto(pageL4, port)
+        await pageL4.wait_for_timeout(250)
+        check("고친 예시는 지우지 않음", await pageL4.locator(".item").count() == 3,
+              f"{await pageL4.locator('.item').count()}개")
+        check("고친 가격 유지", "1,990,000원" in (await pageL4.inner_text('[data-id="v1-fridge"]')))
+        await ctxL4.close()
+
+        # 이미 한 번 정리한 기기(flag)는 예시가 다시 보여도 건드리지 않음
+        ctxL5, pageL5 = await new_page(browser, seed=LEGACY,
+                                        extra_script="localStorage.setItem('mythings.migrated.v4','1');")
+        await goto(pageL5, port)
+        await pageL5.wait_for_timeout(250)
+        check("정리 flag 있으면 그대로", await pageL5.locator(".item").count() == 3,
+              f"{await pageL5.locator('.item').count()}개")
+        await ctxL5.close()
 
         # ─────────────────────────────────────────────
         print("\n[2] 입력 순서 · 기본값")
@@ -702,13 +797,13 @@ async def run():
             await ctx3.close()
 
         # ─────────────────────────────────────────────
-        print("\n[9b] ⋯ 메뉴 · 전체 비우기(예시 데이터 정리)")
+        print("\n[9b] ⋯ 메뉴 · 전체 비우기")
         await page2.wait_for_timeout(200)
         check("비우기 전 4개", await page2.locator(".item").count() == 4)
         await page2.click("#moreBtn")
         await page2.wait_for_timeout(250)
         check("전체 비우기 버튼 보임", await page2.is_visible("#clearAllBtn"))
-        check("전체 비우기 안내 문구", "예시 데이터까지" in (await page2.inner_text("#clearAllBtn")),
+        check("전체 비우기 안내 문구", "한 번에 지워요" in (await page2.inner_text("#clearAllBtn")),
               await page2.inner_text("#clearAllBtn"))
         check("전체 비우기 버튼은 눈에 띄는 색", "danger" in (await page2.get_attribute("#clearAllBtn", "class")))
         await page2.screenshot(path=os.path.join(SHOTS, "07_v3_more_390.png"))
@@ -752,6 +847,9 @@ async def run():
         check("01_list_390.png", os.path.getsize(os.path.join(SHOTS, "01_list_390.png")) > 20000)
         await page4.screenshot(path=os.path.join(SHOTS, "04_v3_home_390.png"), full_page=False)
         check("04_v3_home_390.png", os.path.getsize(os.path.join(SHOTS, "04_v3_home_390.png")) > 20000)
+        await page4.screenshot(path=os.path.join(SHOTS, "10_v4_home_390.png"), full_page=False)
+        check("10_v4_home_390.png", os.path.getsize(os.path.join(SHOTS, "10_v4_home_390.png")) > 20000)
+        check("카드 삭제 버튼 5개 (v4 첫화면)", await page4.locator(".item-del").count() == 5)
         await open_detail(page4, "seed-fridge")
         overflow = await page4.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("390 상세 가로 넘침 0", overflow <= 1, f"{overflow}px")
@@ -803,6 +901,182 @@ async def run():
             except Exception:
                 pass
             await ctx6.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[13] 목록 카드에서 하나씩 바로 삭제")
+        ctxD, pageD = await new_page(browser, seed=SEED)
+        await goto(pageD, port)
+        await pageD.wait_for_timeout(250)
+        check("카드마다 삭제 버튼", await pageD.locator(".item-del").count() == 5,
+              str(await pageD.locator(".item-del").count()))
+        check("삭제 버튼 이름", (await pageD.get_attribute('[data-del="seed-watch"]', "aria-label")) == "워치 삭제",
+              str(await pageD.get_attribute('[data-del="seed-watch"]', "aria-label")))
+        check("삭제 버튼은 카드 안", await pageD.evaluate(
+            "() => !!document.querySelector('[data-id=\"seed-watch\"] .item-del')"))
+        btn_box = await pageD.locator('[data-del="seed-watch"]').bounding_box()
+        card_box = await pageD.locator('[data-id="seed-watch"]').bounding_box()
+        check("삭제 버튼은 카드 오른쪽 위",
+              btn_box["x"] + btn_box["width"] > card_box["x"] + card_box["width"] - 24
+              and btn_box["y"] < card_box["y"] + 40,
+              f"btn={btn_box} card={card_box}")
+        check("삭제 버튼 크기 작고 적당", 26 <= btn_box["width"] <= 40 and 26 <= btn_box["height"] <= 40,
+              str(btn_box))
+        await pageD.click('[data-del="seed-watch"]')
+        await pageD.wait_for_timeout(300)
+        check("카드 삭제 → 확인 창", await pageD.is_visible("#confirmWrap"))
+        check("확인 창에 품목명", "워치" in (await pageD.inner_text("#confirmTitle")),
+              await pageD.inner_text("#confirmTitle"))
+        check("카드 삭제는 상세를 열지 않음", await pageD.is_hidden("#detailWrap"))
+        check("카드 삭제 확인 버튼은 위험 색", "danger" in (await pageD.get_attribute("#confirmOk", "class")))
+        await pageD.screenshot(path=os.path.join(SHOTS, "11_v4_card_delete_390.png"))
+        check("11_v4_card_delete_390.png", os.path.getsize(os.path.join(SHOTS, "11_v4_card_delete_390.png")) > 20000)
+        await pageD.click("#confirmCancel")
+        await pageD.wait_for_timeout(300)
+        check("취소하면 5개 그대로", await pageD.locator(".item").count() == 5)
+        check("취소하면 상세도 안 열림", await pageD.is_hidden("#detailWrap"))
+        await pageD.click('[data-del="seed-watch"]')
+        await pageD.wait_for_timeout(250)
+        await pageD.click("#confirmOk")
+        await pageD.wait_for_timeout(500)
+        check("확인하면 4개", await pageD.locator(".item").count() == 4,
+              f"{await pageD.locator('.item').count()}개")
+        check("지운 품목은 목록에서 사라짐", "워치" not in (await pageD.inner_text("#itemList")))
+        check("지운 품목 저장소에서도 삭제", await pageD.evaluate(
+            "() => JSON.parse(localStorage.getItem('mythings.v1')).items.some(i => i.name === '워치')") is False)
+        check("삭제 후 저장소 4개", await pageD.evaluate(
+            "() => JSON.parse(localStorage.getItem('mythings.v1')).items.length") == 4)
+        check("삭제 후 요약 4개", (await pageD.inner_text("#sumCount")) == "4", await pageD.inner_text("#sumCount"))
+        check("삭제 후 캡션", (await pageD.inner_text("#sumCaption")) == "구매 3 · 렌탈 1",
+              await pageD.inner_text("#sumCaption"))
+        check("삭제 토스트", "삭제했어요" in (await pageD.inner_text("#toast")), await pageD.inner_text("#toast"))
+
+        # 카드 본문을 누르면 여전히 상세가 열린다
+        await pageD.click('[data-open="seed-mac"]')
+        await pageD.wait_for_selector("#detailWrap:not([hidden])")
+        check("카드 본문 누르면 상세 열림", "맥북 에어" in (await pageD.inner_text("#detailBody")))
+        await pageD.click("#detailClose")
+        await pageD.wait_for_timeout(250)
+
+        # 필터가 걸린 상태에서도 그 카드만 지워지고 개수 문구가 맞는다
+        await pageD.click('#catFilters button[data-cat="it"]')
+        await pageD.wait_for_timeout(250)
+        check("IT 필터 1개", await pageD.locator(".item").count() == 1, await pageD.inner_text("#listCount"))
+        await pageD.click('[data-del="seed-mac"]')
+        await pageD.wait_for_timeout(250)
+        await pageD.click("#confirmOk")
+        await pageD.wait_for_timeout(450)
+        check("필터 중 삭제 후 0개", await pageD.locator(".item").count() == 0)
+        check("필터 중 삭제 후 안내 문구", "조건에 맞는" in (await pageD.inner_text("#emptyTitle")),
+              await pageD.inner_text("#emptyTitle"))
+        check("필터 중 삭제 후 저장소 3개", await pageD.evaluate(
+            "() => JSON.parse(localStorage.getItem('mythings.v1')).items.length") == 3)
+        check("필터 중 삭제 후 요약 3개", (await pageD.inner_text("#sumCount")) == "3")
+        await pageD.click('#catFilters button[data-cat="all"]')
+        await pageD.wait_for_timeout(250)
+        check("나머지 3개는 그대로", await pageD.locator(".item").count() == 3)
+        left_text = await pageD.inner_text("#itemList")
+        check("남은 품목들", all(n in left_text for n in ["냉장고", "정수기", "전자레인지"]), left_text[:200])
+        await ctxD.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[14] 시트를 열 때 배경 스크롤 잠금 · 가로 흔들림 0")
+        ctxM, pageM = await new_page(browser, seed=SEED)
+        await goto(pageM, port)
+        await pageM.wait_for_timeout(250)
+        await pageM.evaluate(
+            "() => document.querySelector('[data-open=\"seed-fridge\"]').scrollIntoView({ block: 'center' })")
+        await pageM.wait_for_timeout(300)
+        before_y = await pageM.evaluate("window.scrollY")
+        check("잠그기 전 스크롤 내려감", before_y > 100, f"{before_y}px")
+
+        await open_detail(pageM, "seed-fridge")
+        check("상세 열면 body.modal-open", await pageM.evaluate(
+            "() => document.body.classList.contains('modal-open')"))
+        check("배경 position fixed", (await pageM.evaluate("getComputedStyle(document.body).position")) == "fixed",
+              await pageM.evaluate("getComputedStyle(document.body).position"))
+        check("배경 overflow hidden", "hidden" in (await pageM.evaluate("getComputedStyle(document.body).overflow")))
+        check("배경 top = 열기 전 스크롤", (await pageM.evaluate("document.body.style.top")) == f"-{before_y}px",
+              await pageM.evaluate("document.body.style.top"))
+        body_top = await pageM.evaluate("document.body.getBoundingClientRect().top")
+        check("배경이 보이던 자리에 그대로", abs(body_top + before_y) <= 1, f"{body_top}")
+        for sel in [".sheet-detail", "#detailBody"]:
+            st = await pageM.evaluate(
+                "(s) => { const c = getComputedStyle(document.querySelector(s));"
+                " return { ox: c.overflowX, os: c.overscrollBehaviorY, ta: c.touchAction }; }", sel)
+            check(f"{sel} 가로 스크롤 잠금", st["ox"] == "hidden", str(st))
+            check(f"{sel} overscroll contain", "contain" in st["os"], str(st))
+            check(f"{sel} touch-action pan-y", "pan-y" in st["ta"], str(st))
+        rect1 = await pageM.evaluate(
+            "() => { const r = document.querySelector('.sheet-detail').getBoundingClientRect(); return [r.left, r.right, r.width]; }")
+        await pageM.evaluate("window.scrollTo(160, 620)")
+        await pageM.wait_for_timeout(200)
+        rect2 = await pageM.evaluate(
+            "() => { const r = document.querySelector('.sheet-detail').getBoundingClientRect(); return [r.left, r.right, r.width]; }")
+        check("시트 좌우 흔들림 0", rect1 == rect2, f"{rect1} → {rect2}")
+        check("잠금 중 배경 세로 스크롤 0", (await pageM.evaluate("window.scrollY")) == 0,
+              str(await pageM.evaluate("window.scrollY")))
+        check("잠금 중 배경 가로 스크롤 0", (await pageM.evaluate("window.scrollX")) == 0)
+        check("잠금 중 가로 넘침 0", (await pageM.evaluate(
+            "document.documentElement.scrollWidth - window.innerWidth")) <= 1)
+        await pageM.click("#detailClose")
+        await pageM.wait_for_timeout(350)
+        check("상세 닫으면 잠금 해제", await pageM.evaluate(
+            "() => !document.body.classList.contains('modal-open')"))
+        check("닫으면 body top 비움", (await pageM.evaluate("document.body.style.top")) == "",
+              await pageM.evaluate("document.body.style.top"))
+        after_y = await pageM.evaluate("window.scrollY")
+        check("닫으면 스크롤 위치 복원", abs(after_y - before_y) <= 1, f"{before_y} → {after_y}")
+
+        # 추가 시트도 같은 잠금
+        await form_open(pageM)
+        check("추가 시트 열면 잠금", await pageM.evaluate(
+            "() => document.body.classList.contains('modal-open')"))
+        check("추가 시트 top = 열기 전 스크롤", (await pageM.evaluate("document.body.style.top")) == f"-{before_y}px",
+              await pageM.evaluate("document.body.style.top"))
+        st_add = await pageM.evaluate(
+            "() => { const c = getComputedStyle(document.querySelector('.sheet-full'));"
+            " const b = getComputedStyle(document.querySelector('#addBody'));"
+            " return { ox: c.overflowX, ta: c.touchAction, box: b.overflowX, bta: b.touchAction, bos: b.overscrollBehaviorY }; }")
+        check("추가 시트 가로 스크롤 잠금", st_add["ox"] == "hidden" and st_add["box"] == "hidden", str(st_add))
+        check("추가 시트 touch-action pan-y", "pan-y" in st_add["ta"] and "pan-y" in st_add["bta"], str(st_add))
+        check("추가 시트 overscroll contain", "contain" in st_add["bos"], str(st_add))
+        await pageM.click("#addClose")
+        await pageM.wait_for_timeout(350)
+        check("추가 시트 닫으면 잠금 해제", await pageM.evaluate(
+            "() => !document.body.classList.contains('modal-open')"))
+        check("추가 시트 닫으면 스크롤 복원", abs((await pageM.evaluate("window.scrollY")) - before_y) <= 1,
+              f"{before_y} → {await pageM.evaluate('window.scrollY')}")
+
+        # ⋯ 메뉴 시트도 같은 잠금 · 닫으면 열기 전 위치로 복원
+        await pageM.click("#moreBtn")
+        await pageM.wait_for_timeout(250)
+        check("더보기 시트도 잠금", await pageM.evaluate(
+            "() => document.body.classList.contains('modal-open')"))
+        more_locked_top = await pageM.evaluate("document.body.style.top")
+        more_locked_y = int(more_locked_top.replace("px", "")) * -1 if more_locked_top else 0
+        await pageM.click("#moreClose")
+        await pageM.wait_for_timeout(300)
+        check("더보기 닫으면 잠금 해제", await pageM.evaluate(
+            "() => !document.body.classList.contains('modal-open')"))
+        more_after = await pageM.evaluate("window.scrollY")
+        check("더보기 닫으면 스크롤 복원", abs(more_after - more_locked_y) <= 1,
+              f"{more_locked_y} → {more_after}")
+
+        # 확인 창까지 닫혀야 풀리는지 (상세 위에 확인 창)
+        await open_detail(pageM, "seed-cleaner")
+        await pageM.click("#detailDelete")
+        await pageM.wait_for_timeout(300)
+        check("확인 창도 잠금 유지", await pageM.evaluate(
+            "() => document.body.classList.contains('modal-open')"))
+        await pageM.click("#confirmCancel")
+        await pageM.wait_for_timeout(300)
+        check("확인 취소해도 상세는 잠금 유지", await pageM.evaluate(
+            "() => document.body.classList.contains('modal-open')"))
+        await pageM.click("#detailClose")
+        await pageM.wait_for_timeout(300)
+        check("상세까지 닫으면 해제", await pageM.evaluate(
+            "() => !document.body.classList.contains('modal-open')"))
+        await ctxM.close()
 
         await browser.close()
     srv.shutdown()

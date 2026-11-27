@@ -1,9 +1,9 @@
-/* 내 물건 · 오프라인 캐시 (v3)
+/* 내 물건 · 오프라인 캐시 (v4)
  *  - HTML·코드: 네트워크 우선 → 오프라인일 때만 캐시 (새 HTML + 옛 JS 섞임 방지)
  *  - 아이콘·manifest: 캐시 우선
  */
-const CACHE = 'my-things-v3';
-const VERSION = '3';
+const CACHE = 'my-things-v4';
+const VERSION = '4';
 const ASSETS = [
   './',
   './index.html',

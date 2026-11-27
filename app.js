@@ -1,16 +1,19 @@
-/* 내 물건 · 구매·보증 관리 (v3)
+/* 내 물건 · 구매·보증 관리 (v4)
  *  - localStorage 한 곳에만 저장 (실시간 공유 없음)
  *  - 영수증·모델명 사진은 canvas 로 900px 이하 JPEG 압축 후 저장
  *  - 보증/렌탈 만료일과 D-day, 산 지 N년 N개월을 자동 계산
  *  - 상단 요약 카드는 접기/펼치기 (접힘 상태는 localStorage 에 기억)
- *  - 예시 데이터 자동 채움 없음 · 처음엔 빈 상태로 시작
+ *  - v1/v2 가 자동으로 담아 두던 기본 예시 3개만 남아 있으면 한 번 자동 정리
+ *  - 목록 카드에서 물건을 하나씩 바로 삭제
+ *  - 시트를 열면 뒤 배경은 스크롤·가로 흔들림 없이 고정
  */
 (() => {
   'use strict';
 
   const KEY = 'mythings.v1';
   const UI_KEY = 'mythings.ui';
-  const VERSION = 3;
+  const MIGRATE_KEY = 'mythings.migrated.v4';
+  const VERSION = 4;
 
   const CATS = [
     { id: 'appliance', label: '대형가전' },
@@ -214,6 +217,52 @@
     }
   }
 
+  /* ── v1/v2 예시 데이터 자동 정리 ─────────────────
+   * v2까지 빈 화면의 '예시로 먼저 둘러보기'로 담기던 기본 예시 3개가
+   * 그대로 남아 있는 기기는, 사용자가 직접 담거나 고친 물건이 없을 때만
+   * 한 번 깔끔히 비워 빈 목록으로 시작한다. (한 번만 — flag 로 기억) */
+  const LEGACY_SAMPLES = [
+    { name: '냉장고', kind: 'buy', category: 'appliance', price: 1890000, monthly: 0, months: 0, warranty: true, warrantyMonths: 24, store: '삼성스토어', memo: '4도어 · 설치일 3월 5일' },
+    { name: '정수기', kind: 'rent', category: 'living', price: 0, monthly: 29900, months: 36, warranty: false, warrantyMonths: 0, store: '코웨이', memo: '36개월 약정 · 방문 관리' },
+    { name: '맥북 에어', kind: 'buy', category: 'it', price: 1590000, monthly: 0, months: 0, warranty: true, warrantyMonths: 12, store: '쿠팡', memo: '국내 정품' },
+  ];
+
+  // 예시 3개가 손대지 않은 그대로인지 (이름·구분·금액·산 곳·메모·보증·사진까지)
+  function isLegacySample(item) {
+    if (!item || item.photos.length) return false;
+    return LEGACY_SAMPLES.some((s) => (
+      item.name === s.name
+      && item.kind === s.kind
+      && item.category === s.category
+      && item.price === s.price
+      && item.monthly === s.monthly
+      && item.months === s.months
+      && item.warranty === s.warranty
+      && item.warrantyMonths === s.warrantyMonths
+      && item.store === s.store
+      && item.memo === s.memo
+    ));
+  }
+
+  function resetLegacyExamples() {
+    let done = false;
+    try { done = localStorage.getItem(MIGRATE_KEY) === '1'; } catch (err) { done = false; }
+    if (done) return false;
+
+    // 남은 물건이 전부 예시(1~3개)라면 사용자가 직접 담은 물건은 없다
+    const onlySamples = state.items.length > 0
+      && state.items.length <= LEGACY_SAMPLES.length
+      && state.items.every(isLegacySample);
+
+    if (onlySamples) {
+      const prev = state.items.slice();
+      state.items = [];
+      if (!save()) state.items = prev;
+    }
+    try { localStorage.setItem(MIGRATE_KEY, '1'); } catch (err) { /* 남기지 못해도 앱은 그대로 */ }
+    return onlySamples;
+  }
+
   /* ── 화면 설정(접힘) 기억 ───────────────────────── */
   function loadUi() {
     try {
@@ -378,6 +427,11 @@
           <p class="item-price">${money}${item.kind === 'rent' && item.months ? ` <span class="muted">· ${item.months}개월 약정</span>` : ''}</p>
         </div>
       </button>
+      <button type="button" class="item-del" data-del="${esc(item.id)}" aria-label="${esc(item.name)} 삭제" title="삭제">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M4 7h16M10 11v6M14 11v6M6 7l1.1 12.1A2 2 0 0 0 9.1 21h5.8a2 2 0 0 0 2-1.9L18 7M9 7V5.2A1.2 1.2 0 0 1 10.2 4h3.6A1.2 1.2 0 0 1 15 5.2V7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
     </li>`;
   }
 
@@ -431,10 +485,27 @@
     }, 2400);
   }
 
-  /* ── 오버레이 ───────────────────────── */
+  /* ── 오버레이 ─────────────────────────
+   * 시트가 열려 있는 동안 뒤 배경은 position:fixed 로 묶어
+   * 스크롤이 따라 움직이거나 화면이 좌우로 흔들리지 않게 한다.
+   * 닫힐 때는 열기 전 스크롤 위치로 그대로 돌아간다. */
+  let lockedScrollY = null;
+
   function lockBody() {
     const anyOpen = ['addWrap', 'detailWrap', 'moreWrap', 'confirmWrap'].some((k) => els[k] && !els[k].hidden);
-    document.body.classList.toggle('locked', anyOpen);
+    const isLocked = document.body.classList.contains('modal-open');
+
+    if (anyOpen && !isLocked) {
+      lockedScrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+      document.body.style.top = `-${lockedScrollY}px`;
+      document.body.classList.add('modal-open', 'locked');
+    } else if (!anyOpen && isLocked) {
+      document.body.classList.remove('modal-open', 'locked');
+      document.body.style.top = '';
+      const backY = lockedScrollY || 0;
+      lockedScrollY = null;
+      window.scrollTo(0, backY);
+    }
   }
 
   function askConfirm({ title, desc, ok = '확인', tone = 'primary' }) {
@@ -815,8 +886,8 @@
     lockBody();
   }
 
-  async function deleteCurrent() {
-    const id = state.detailId;
+  // 목록 카드에서 바로 지우든 상세에서 지우든 같은 확인 창을 거친다
+  async function deleteItem(id) {
     const item = state.items.find((i) => i.id === id);
     if (!item) return;
     const ok = await askDeleteConfirm(item);
@@ -824,9 +895,13 @@
     const prev = state.items.slice();
     state.items = state.items.filter((i) => i.id !== id);
     if (!save()) { state.items = prev; render(); return; }
-    closeDetail();
+    if (!els.detailWrap.hidden && state.detailId === id) closeDetail();
     render();
     toast('삭제했어요');
+  }
+
+  function deleteCurrent() {
+    return deleteItem(state.detailId);
   }
 
   function askDeleteConfirm(item) {
@@ -908,9 +983,8 @@
     toast(`${clean.length}개를 불러왔어요`);
   }
 
-  /* ── 전체 비우기(예시 데이터 정리) ─────────────────
-   * v2까지 빈 화면의 '예시로 먼저 둘러보기'로 담긴 예시 3개가 남아 있는
-   * 기기도 ⋯ 메뉴에서 한 번에 깔끔히 비울 수 있게 한다. */
+  /* ── 전체 비우기 ─────────────────
+   * 한 번에 빈 목록으로 되돌리고 새로 시작하고 싶을 때 쓴다. */
   async function clearAllItems() {
     if (!state.items.length) {
       toast('비울 물건이 없어요');
@@ -921,7 +995,7 @@
 
     const ok = await askConfirm({
       title: '등록한 물건을 모두 비울까요?',
-      desc: `예시 데이터까지 <strong>${state.items.length}개</strong>가 모두 사라져요.<br>사진과 메모도 함께 지워지고, 되돌릴 수 없어요.<br>필요하면 먼저 백업 파일을 내려받아 두세요.`,
+      desc: `등록한 <strong>${state.items.length}개</strong>가 모두 사라져요.<br>사진과 메모도 함께 지워지고, 되돌릴 수 없어요.<br>필요하면 먼저 백업 파일을 내려받아 두세요.`,
       ok: '전체 비우기',
       tone: 'danger',
     });
@@ -946,8 +1020,15 @@
     // 요약 카드 접기/펼치기
     els.summaryToggle.addEventListener('click', toggleSummary);
 
-    // 목록
+    // 목록 — 카드의 작은 삭제 버튼은 상세를 열지 않고 바로 지운다
     els.itemList.addEventListener('click', (e) => {
+      const del = e.target.closest('[data-del]');
+      if (del) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteItem(del.dataset.del);
+        return;
+      }
       const btn = e.target.closest('[data-open]');
       if (btn) openDetail(btn.dataset.open);
     });
@@ -1175,6 +1256,7 @@
     bindEvents();
     loadUi();
     load();
+    resetLegacyExamples();
     render();
     applySummaryState();
     document.documentElement.dataset.ready = '1';
@@ -1191,12 +1273,15 @@
     get items() { return state.items; },
     get filter() { return { cat: state.cat, kind: state.kind, q: state.q }; },
     get ui() { return { summaryCollapsed: ui.summaryCollapsed }; },
+    get scrollLocked() { return document.body.classList.contains('modal-open'); },
     addMonths,
     daysUntil,
     elapsedMonths,
     elapsedText,
     statusFor,
     compressImage,
+    resetLegacyExamples,
+    isLegacySample,
     get form() { return form; },
   };
 
