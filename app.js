@@ -1,6 +1,6 @@
-/* 내 물건 · 구매·보증 관리 (v4)
+/* 내 물건 · 구매·보증 관리 (v5)
  *  - localStorage 한 곳에만 저장 (실시간 공유 없음)
- *  - 영수증·모델명 사진은 canvas 로 900px 이하 JPEG 압축 후 저장
+ *  - 영수증·모델명 사진은 고를 때 자르기(크롭) 모달을 거쳐 canvas 로 900px 이하 JPEG 압축 후 저장
  *  - 보증/렌탈 만료일과 D-day, 산 지 N년 N개월을 자동 계산
  *  - 상단 요약 카드는 접기/펼치기 (접힘 상태는 localStorage 에 기억)
  *  - v1/v2 가 자동으로 담아 두던 기본 예시 3개만 남아 있으면 한 번 자동 정리
@@ -13,7 +13,7 @@
   const KEY = 'mythings.v1';
   const UI_KEY = 'mythings.ui';
   const MIGRATE_KEY = 'mythings.migrated.v4';
-  const VERSION = 4;
+  const VERSION = 5;
 
   const CATS = [
     { id: 'appliance', label: '대형가전' },
@@ -580,16 +580,23 @@
     if (!form) return;
     const list = Array.from(files || []);
     if (!list.length) return;
+    els.photoInput.value = '';
     const room = 2 - form.photos.length;
     if (room <= 0) {
       toast('사진은 2장까지 붙일 수 있어요');
-      els.photoInput.value = '';
       return;
     }
     const use = list.slice(0, room);
     if (list.length > room) toast(`사진은 2장까지라 ${room}장만 넣었어요`);
+
+    // 고른 사진마다 자르기 모달을 거친다 (원본 그대로 / 자르기 적용)
+    const picked = (window.CropKit && window.CropKit.open)
+      ? await window.CropKit.open(use)
+      : use;
+    if (!form) return;
+
     let failed = 0;
-    for (const file of use) {
+    for (const file of picked) {
       if (!String(file.type || '').startsWith('image/')) { failed += 1; continue; }
       try {
         const data = await compressImage(file);
@@ -600,7 +607,6 @@
     }
     if (failed) toast('사진을 읽지 못했어요. 다른 사진으로 해 주세요.');
     renderPhotoGrid();
-    els.photoInput.value = '';
   }
 
   function openZoom(src) {
